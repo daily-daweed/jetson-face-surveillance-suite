@@ -49,6 +49,7 @@ services:
       - LCC_SECRET_KEY=${LCC_SECRET_KEY:-}
       - LCC_STORAGE_DIR=/data/storage
       - LCC_REMOTE_EDGE_SYNC=true
+      - LCC_DEMO_MODE=${LCC_DEMO_MODE:-true}
     healthcheck:
       test:
         [
@@ -78,12 +79,16 @@ services:
         condition: service_healthy
     environment:
       - DEMO_VIDEOS_DIR=/demo_videos
+      - DEMO_GALLERY_DIR=/demo_gallery
+      - LCC_STORAGE_DIR=/data/storage
       - LCC_TCP_HOST=127.0.0.1
       - LCC_TCP_PORT=${LCC_TCP_PORT:-9000}
       - DEMO_STREAM_PORT=8080
-      - DEMO_EVENT_INTERVAL_SEC=8.0
+      - DEMO_EVENT_INTERVAL_SEC=6.0
     volumes:
       - ./assets/demo_videos:/demo_videos:ro
+      - ./assets/demo_gallery:/demo_gallery:ro
+      - ./data/lcc_storage:/data/storage
       - ./docker/demo_edge_bridge.py:/app/demo_edge_bridge.py:ro
     command: python3 /app/demo_edge_bridge.py
     profiles: ["demo"]

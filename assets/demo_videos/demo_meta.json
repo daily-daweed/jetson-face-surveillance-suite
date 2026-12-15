@@ -14,15 +14,15 @@
   },
   {
     "cam": "cam_1",
-    "frame_idx": 121,
+    "frame_idx": 94,
     "box": [
-      323,
-      116,
-      398,
-      217
+      467,
+      176,
+      496,
+      213
     ],
-    "q": 0.608,
-    "track_id": 1,
+    "q": 0.535,
+    "track_id": 2,
     "video": "cam1_staff_gate.mp4"
   },
   {
