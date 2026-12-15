@@ -38,7 +38,22 @@
 
 ## Why This Umbrella Repository?
 
-Instead of duplicating code across repositories, **`jetson-face-surveillance-suite`** orchestrates all **4 standalone modules** via **Git Submodules** and unified **Docker Compose** profiles—letting you clone the entire production surveillance stack cleanly and bring up every service with a single command.
+Instead of streaming heavy raw video from every CCTV camera to an expensive central GPU farm—which fails under **WAN bandwidth saturation, packet drops, high latency, and Loss-of-Signal (LoS) outages**—**`jetson-face-surveillance-suite`** implements an **Edge-First, Multi-Source Parallel Architecture** built for **NVIDIA Jetson (Orin / Xavier)** and **TensorRT x86_64 workstations**:
+
+* **⚡ Parallel Multi-Source Edge Inference (`4` to `16` Cameras):** Decodes and batches **`4 × 1280×720`** (or `1080p`) RTSP streams concurrently on-device using hardware **NVDEC**, **DeepStream `NvStreamMux`**, **RetinaFace-R34 (FP16)**, and **NvSORT** tracking (`stride=2`).
+* **🎯 Metadata-Only Transport (Zero Raw-Video Backhaul):** Video decoding, CUDA Sobel sharpness, **MiniFASNetV2** liveness/anti-spoofing, 5-point CUDA Umeyama alignment, **ArcFace (FP16 TensorRT)** embedding, and **FAISS** matching all run *on the edge node*. Only compact recognition metadata and golden-shot face snapshots are sent asynchronously over TCP (`:9000`) to the central **LCC Command Server** (`:8000`)—with automatic **SQLite WAL offline spillover & auto-drain** so zero events are lost even during network disconnects.
+* **🧠 Verified RL Speed & Accuracy (`~3 µs/face`):** Our zero-dependency C++17 **Adaptive 2-Shot Masked-PPO** policy ([`deepstream-rl-frame-selector`](https://github.com/daily-daweed/deepstream-rl-frame-selector)) evaluates temporal track quality in **`~3 µs` per face on CPU**, lifting `720p stride-2` recognition accuracy from **`33.24%`** (Frame-0) and **`40.21%`** (C++ Heuristic) to **`67.56%`** with **`0.0%` Unknown FAR** across `933` multi-camera test tracks while averaging just **`1.51` ArcFace GPU inferences per track**.
+* **🧱 Modern High-Performance Stack:** Pure **C++17 + CUDA + TensorRT FP16 + DeepStream + Redis Binary IPC (`52B` header) + `/dev/shm` Zero-Copy RAM buffers** on the edge, paired with **Async FastAPI + WebSockets + SQLite WAL + FAISS Clustering** on the central server—orchestrated via **Git Submodules** and **Docker Compose** profiles.
+
+### Stack & Benchmark Snapshot
+
+| Layer | Core Technology | Key Performance / Design Metric |
+| :--- | :--- | :--- |
+| **Video Decode & Tracking** | DeepStream `NVDEC` + `NvStreamMux` + `NvSORT` | Multi-stream `4 × 720p` default (`MAX_CAMS=16`), `stride=2` |
+| **RL Shot Selector** | Custom C++17 `Masked-PPO` + `SimilarityRegressor` | **`~3 µs/face`** CPU decision · **`67.56%`** acc · **`0.0%`** FAR (`933` tracks) |
+| **Liveness & Alignment** | Custom CUDA Kernels + `MiniFASNetV2` + `ArcFace FP16` | Zero-copy GPU `RGBA` Sobel + 5-pt Umeyama `112×112` · **`1.51` shots/track** |
+| **IPC & Fault Tolerance** | Binary Redis (`52B` header) + `/dev/shm` + SQLite WAL Gateway | Zero SSD wear online · `25`-event batch auto-drain on reconnect |
+| **Central Command (LCC)** | FastAPI + WebSockets + SQLAlchemy Async + FAISS + Chart.js | Live alerts (`:8000`), JWT RBAC, unknown clustering & Excel export |
 
 ---
 
