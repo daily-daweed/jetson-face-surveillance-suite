@@ -155,15 +155,28 @@ mkdir -p data/videos data/models data/gallery data/lcc_storage data/edge_storage
 
 ---
 
-### گام ۳ — مدل‌های داخلی داخل داکر (نیازی به دانلود دستی مدل نیست)
-فایل‌های `.engine` در TensorRT وابسته به معماری دقیق GPU هر سیستم هستند و بین کارت‌های گرافیک مختلف جابه‌جا نمی‌شوند. به همین دلیل در این مخزن **تمامی مدل‌های اصلی از قبل داخل پروژه قرار گرفته‌اند** — مدل RL مستقیم درون باینری C++ کامپایل می‌شود و وزن‌های **`.onnx`** داخل [`assets/models/`](assets/models/) به همراه **۳ ویدیوی دمو و ۲ عضو گالری** (`STF-101` و `VIP-201`) قرار دارند:
+### گام ۳ — دانلود وزن‌های حجیم ONNX و مدل‌های داخلی داکر
+برای سبک ماندن تاریخچه گیت، مدل‌های **RL 2-Shot** و **Anti-Spoof (`MiniFASNet`)** مستقیم درون ریپازیتوری قرار دارند و دو فایل ONNX حجیم‌تر (`retinaface_r34.onnx` با حجم ۸۵ مگابایت و `r18_glint360k.onnx` با حجم ۹۲ مگابایت) از بخش Release گیت‌هاب دانلود و در `./data/models/` قرار می‌گیرند *(اگر هم دانلود نکنید، اسکریپت `entrypoint_edge.sh` هنگام استارت تلاش به دانلود خودکار آن‌ها می‌کند)*:
 
-| بخش / پوشه | مدل‌ها و فایل‌های موجود | عملکرد خودکار داخل داکر در اولین اجرا |
+```bash
+mkdir -p data/models/detection data/models/recognition data/models/antispoof
+
+# دانلود مدل تشخیص چهره RetinaFace-R34 (ورودی: input [Nx3x720x1280]، خروجی: conf;loc;landmarks)
+curl -fL -o data/models/detection/retinaface_r34.onnx \
+  https://github.com/daily-daweed/jetson-face-surveillance-suite/releases/download/v1.0.0/retinaface_r34.onnx
+
+# دانلود مدل بازشناسی چهره ArcFace R18 Glint360K (ورودی: input.1 [Nx3x112x112]، خروجی: 267)
+curl -fL -o data/models/recognition/r18_glint360k.onnx \
+  https://github.com/daily-daweed/jetson-face-surveillance-suite/releases/download/v1.0.0/r18_glint360k.onnx
+```
+
+| بخش / پوشه | مدل‌ها و فایل‌ها | عملکرد خودکار داخل داکر در اولین اجرا |
 | :--- | :--- | :--- |
-| **مدل RL *(داخلی در `main_v4`)* ** | [`rl_golden_shot_policy.hpp`](modules/deepstream-rl-frame-selector/exported_720p/rl_golden_shot_policy.hpp) (`SimilarityRegressor` + `Masked-PPO` مخصوص `720p stride-2`) | بدون نیاز به فایل خارجی؛ مستقیم در مرحله بیلد `Dockerfile.deepstream` داخل `main_v4` کامپایل می‌شود. |
-| `./assets/models/` | `retinaface_r34.onnx` (تشخیص چهره + ۵ لندمارک)، `r18_glint360k.onnx` (`ArcFace`)، `MiniFASNetV2.onnx` و `MiniFASNetV1SE.onnx` (**مدل Anti-Spoof / ضدجعل**) | اسکریپت `entrypoint_edge.sh` با `trtexec` به‌صورت خودکار موتورهای **TensorRT FP16 `.engine`** را مخصوص GPU سیستم شما می‌سازد و در `./data/models/` کش می‌کند. |
-| `./data/videos/` | ویدیوهای `.mp4` / `.mkv` دلخواه شما *(اختیاری)* | در صورت خالی بودن، `virtual-cameras` به‌صورت خودکار ۳ کلیپ داخل [`assets/demo_videos/`](assets/demo_videos/) را روی RTSP (`:8554`) استریم می‌کند. |
-| `./data/gallery/` | پوشه عکس افراد `<PersonID>/*.jpg` *(اختیاری)* | در صورت خالی بودن، ۲ عضو دمو (`STF-101` و `VIP-201`) از [`assets/demo_gallery/`](assets/demo_gallery/) هم در **FAISS لبه** (`service_recognizer.py`) و هم در **دیتابیس LCC** ثبت می‌شوند. |
+| **مدل RL *(داخلی در `main_v4`)* ** | [`rl_golden_shot_policy.hpp`](modules/deepstream-rl-frame-selector/exported_720p/rl_golden_shot_policy.hpp) (`SimilarityRegressor` + `Masked-PPO` نسخه `720p stride-2`) | بدون نیاز به فایل خارجی؛ مستقیم در مرحله بیلد `Dockerfile.deepstream` داخل `main_v4` کامپایل می‌شود. |
+| `./assets/models/antispoof/` | `MiniFASNetV2.onnx` و `MiniFASNetV1SE.onnx` (**داخل ریپو موجود است**) | در استارت اول به `./data/models/antispoof/` منتقل و با `trtexec` به موتور **FP16 `.engine`** تبدیل می‌شوند. |
+| `./data/models/` | `detection/retinaface_r34.onnx` و `recognition/r18_glint360k.onnx` (دانلودشده با دستورات بالا) | اسکریپت `entrypoint_edge.sh` به‌صورت خودکار موتورهای **TensorRT FP16 `.engine`** را مخصوص GPU شما می‌سازد و کش می‌کند. |
+| `./data/videos/` | ویدیوهای `.mp4` / `.mkv` دلخواه شما *(اختیاری)* | در صورت خالی بودن، `virtual-cameras` ۳ کلیپ داخل [`assets/demo_videos/`](assets/demo_videos/) را روی RTSP (`:8554`) استریم می‌کند. |
+| `./data/gallery/` | پوشه عکس افراد `<PersonID>/*.jpg` *(اختیاری)* | در صورت خالی بودن، ۲ عضو دمو (`STF-101` و `VIP-201`) از [`assets/demo_gallery/`](assets/demo_gallery/) در **FAISS** و **دیتابیس LCC** ثبت می‌شوند. |
 
 ---
 

@@ -12,7 +12,7 @@ fi
 mkdir -p /app/models/detection /app/models/recognition /app/models/antispoof /app/galery_plus /app/storage
 ln -sfn /app/galery_plus /app/galery 2>/dev/null || true
 
-# 1. Seed default ONNX models into writable /app/models volume if missing
+# 1. Seed lightweight ONNX models (Anti-Spoof) from /seed_models & auto-fetch heavy ONNX models if missing
 if [ -d "/seed_models" ]; then
     for sub in detection recognition antispoof; do
         if [ -d "/seed_models/$sub" ]; then
@@ -26,6 +26,20 @@ if [ -d "/seed_models" ]; then
             done
         fi
     done
+fi
+
+MODEL_RELEASE_BASE="${MODEL_RELEASE_BASE:-https://github.com/daily-daweed/jetson-face-surveillance-suite/releases/download/v1.0.0}"
+if [ ! -f "/app/models/detection/retinaface_r34.onnx" ] && command -v curl >/dev/null 2>&1; then
+    echo "⬇️  Downloading retinaface_r34.onnx into /app/models/detection/ ..."
+    curl -fsSL -o /app/models/detection/retinaface_r34.onnx.tmp "${MODEL_RELEASE_BASE}/retinaface_r34.onnx" && \
+        mv /app/models/detection/retinaface_r34.onnx.tmp /app/models/detection/retinaface_r34.onnx || \
+        rm -f /app/models/detection/retinaface_r34.onnx.tmp
+fi
+if [ ! -f "/app/models/recognition/r18_glint360k.onnx" ] && command -v curl >/dev/null 2>&1; then
+    echo "⬇️  Downloading r18_glint360k.onnx into /app/models/recognition/ ..."
+    curl -fsSL -o /app/models/recognition/r18_glint360k.onnx.tmp "${MODEL_RELEASE_BASE}/r18_glint360k.onnx" && \
+        mv /app/models/recognition/r18_glint360k.onnx.tmp /app/models/recognition/r18_glint360k.onnx || \
+        rm -f /app/models/recognition/r18_glint360k.onnx.tmp
 fi
 
 # 2. Compile missing TensorRT FP16 .engine files specifically for the host NVIDIA GPU

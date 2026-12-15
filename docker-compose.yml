@@ -69,7 +69,7 @@ services:
       start_period: 5s
     volumes:
       - ./data/lcc_storage:/data/storage
-      - ./assets/models:/app/models:ro
+      - ./data/models:/app/models:ro
       - ./assets/demo_gallery:/demo_gallery:ro
       - ./docker/seed_lcc_demo_gallery.py:/app/seed_lcc_demo_gallery.py:ro
     command: ["/bin/sh", "-c", "python3 /app/seed_lcc_demo_gallery.py && exec python3 run.py"]

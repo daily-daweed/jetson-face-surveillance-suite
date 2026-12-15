@@ -153,15 +153,28 @@ mkdir -p data/videos data/models data/gallery data/lcc_storage data/edge_storage
 
 ---
 
-### Step 3 — Bundled Models Inside Docker (No Manual Model Downloads Needed)
-TensorRT `.engine` files are strictly tied to the exact GPU architecture they were compiled on. To ensure zero portability issues across different NVIDIA GPUs and Jetson boards, this repository ships **all runtime models pre-integrated** — either compiled natively into the C++17 binary (`RL 2-Shot`) or bundled as portable **`.onnx`** weights under [`assets/models/`](assets/models/) alongside **3 demo clips & 2 gallery actors** (`STF-101` & `VIP-201`):
+### Step 3 — Download Large ONNX Weights & Bundled Models
+To keep the Git repository lightweight (`MiniFASNet` Anti-Spoof weights and the C++17 `RL 2-Shot` policy are already bundled inside the repo), place or download the two large backbone ONNX files (`retinaface_r34.onnx` `85 MB` & `r18_glint360k.onnx` `92 MB`) into `./data/models/` *(or let `entrypoint_edge.sh` attempt auto-download on startup)*:
 
-| Component / Folder | Included Models & Assets | Behavior Inside Docker on First Boot |
+```bash
+mkdir -p data/models/detection data/models/recognition data/models/antispoof
+
+# Download RetinaFace-R34 (Detection + 5-pt Landmarks, input: input [Nx3x720x1280], outputs: conf;loc;landmarks)
+curl -fL -o data/models/detection/retinaface_r34.onnx \
+  https://github.com/daily-daweed/jetson-face-surveillance-suite/releases/download/v1.0.0/retinaface_r34.onnx
+
+# Download ArcFace R18 Glint360K (Recognition 512D, input: input.1 [Nx3x112x112], output: 267)
+curl -fL -o data/models/recognition/r18_glint360k.onnx \
+  https://github.com/daily-daweed/jetson-face-surveillance-suite/releases/download/v1.0.0/r18_glint360k.onnx
+```
+
+| Component / Folder | Models & Assets | Behavior Inside Docker on First Boot |
 | :--- | :--- | :--- |
 | **RL Shot Selector *(Built into `main_v4`)* ** | [`rl_golden_shot_policy.hpp`](modules/deepstream-rl-frame-selector/exported_720p/rl_golden_shot_policy.hpp) (`SimilarityRegressor` + `Masked-PPO` `720p stride-2` weights) | Zero external weights needed — compiled directly into C++17 `main_v4` (`Dockerfile.deepstream`). |
-| `./assets/models/` | `retinaface_r34.onnx` (face detection + 5 landmarks), `r18_glint360k.onnx` (`ArcFace` 512D), `MiniFASNetV2.onnx` & `MiniFASNetV1SE.onnx` (**Anti-Spoof / Liveness**) | `entrypoint_edge.sh` runs `trtexec` automatically to build GPU-specific **FP16 `.engine`** files into `./data/models/` and caches them across restarts. |
-| `./data/videos/` | Optional custom `.mp4` / `.mkv` camera clips | If empty, `virtual-cameras` automatically streams the 3 demo clips in [`assets/demo_videos/`](assets/demo_videos/) over RTSP (`:8554`). |
-| `./data/gallery/` | Optional `<PersonID>/*.jpg` gallery folders | If empty, the 2 demo personnel (`STF-101` & `VIP-201`) in [`assets/demo_gallery/`](assets/demo_gallery/) are automatically indexed into **FAISS** (`service_recognizer.py`) and **LCC SQLite**. |
+| `./assets/models/antispoof/` | `MiniFASNetV2.onnx` & `MiniFASNetV1SE.onnx` (**Bundled Anti-Spoof / Liveness**) | Staged into `./data/models/antispoof/` and automatically compiled by `trtexec` to **FP16 `.engine`**. |
+| `./data/models/` | `detection/retinaface_r34.onnx` & `recognition/r18_glint360k.onnx` (downloaded above) | `entrypoint_edge.sh` compiles GPU-specific **FP16 `.engine`** files automatically on first boot and caches them across restarts. |
+| `./data/videos/` | Optional custom `.mp4` / `.mkv` camera clips | If empty, `virtual-cameras` streams the 3 demo clips in [`assets/demo_videos/`](assets/demo_videos/) over RTSP (`:8554`). |
+| `./data/gallery/` | Optional `<PersonID>/*.jpg` gallery folders | If empty, the 2 demo personnel (`STF-101` & `VIP-201`) in [`assets/demo_gallery/`](assets/demo_gallery/) are indexed into **FAISS** and **LCC SQLite**. |
 
 ---
 
