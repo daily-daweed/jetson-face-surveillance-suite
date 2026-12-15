@@ -25,9 +25,8 @@
 - [Modular Repositories (Git Submodules)](#modular-repositories-git-submodules)
 - [Full-Stack Architecture](#full-stack-architecture)
 - [Docker Quickstart](#docker-quickstart)
-  - [Option A: CPU-Only Quick Demo (Dashboard + Traffic Sim + RTSP)](#option-a-cpu-only-quick-demo)
-  - [Option B: Full GPU Stack (x86_64 Workstation)](#option-b-full-gpu-stack-x86_64-workstation)
-  - [Option C: NVIDIA Jetson Orin / Xavier (L4T)](#option-c-nvidia-jetson-orin--xavier-l4t)
+  - [Option A: Full GPU Stack (`x86_64` NVIDIA Workstation)](#option-a-full-gpu-stack-x86_64-nvidia-workstation)
+  - [Option B: NVIDIA Jetson Orin / Xavier (L4T JetPack 6)](#option-b-nvidia-jetson-orin--xavier-l4t-jetpack-6)
   - [Camera Sources: Real CCTV/IP or Virtual RTSP](#camera-sources-real-cctvip-or-virtual-rtsp)
 - [Dashboard Preview](#dashboard-preview)
 - [🚧 Roadmap & Incomplete Engineering Work (Help Wanted)](#-roadmap--incomplete-engineering-work-help-wanted)
@@ -83,20 +82,61 @@ flowchart LR
 
 ## Docker Quickstart
 
-### Step 1 — Install Docker (and NVIDIA Container Toolkit for GPU Mode)
-1. **Install Docker Engine & Compose v2** on Ubuntu/Debian:
+> **⚠️ Hardware & Runtime Prerequisites (NVIDIA GPU Required):**
+> This project executes the **real C++17 NVIDIA DeepStream + TensorRT FP16 + CUDA + Adaptive 2-Shot RL + MiniFASNetV2 Anti-Spoof** pipeline directly inside Docker—there is **no CPU fake simulator**. You must have:
+> * An **NVIDIA GPU** (x86_64 RTX / Tesla / Quadro GPU **or** NVIDIA Jetson Orin / Xavier)
+> * **NVIDIA Linux Driver** + **Docker Engine & Compose v2**
+> * **NVIDIA Container Toolkit** configured for Docker (preinstalled on JetPack 6)
+
+### Step 1 — Host Prerequisites to Install Manually Before Docker Build
+
+> **No manual DeepStream/TensorRT/OpenCV host build is required**, because the container compiles `main_v4`, `cuda_align.cu`, `libmyparser.so`, and all TensorRT FP16 engines inside the image/runtime. However, your **host machine must satisfy these requirements** before building:
+
+| Requirement | x86_64 GPU Workstation / Server | NVIDIA Jetson (Orin / Xavier) |
+| :--- | :--- | :--- |
+| **Hardware** | NVIDIA GPU (Turing / Ampere / Ada / Hopper, `>= 6 GB` VRAM recommended) | NVIDIA Jetson Orin Nano / NX / AGX Orin / Xavier (**JetPack 6.x / L4T R36.x**) |
+| **GPU Driver / BSP** | Linux **NVIDIA Driver** (`>= 535` / `>= 550` recommended for DeepStream 7.1 CUDA 12) | **JetPack 6.x** pre-flashed (includes L4T CUDA, cuDNN, TensorRT, NVDEC) |
+| **Container Runtime** | **Docker Engine + Compose v2** + **`nvidia-container-toolkit`** | **Docker + Compose v2** (`nvidia` runtime is built into JetPack 6) |
+| **Host Packages & Ports** | `git`, `curl`, `gnupg`, **`>= 25 GB` free disk**, free ports `5000, 6379, 8000, 8080, 8554, 9000` | `git`, `docker-compose-v2`, **`>= 8 GB` swap** on 8 GB Orin Nano, free ports above |
+
+#### 1A. On x86_64 Ubuntu/Debian (Manual Setup Before Running Docker):
+1. **Verify your NVIDIA GPU & Linux Driver:**
    ```bash
+   nvidia-smi
+   ```
+   *(If `nvidia-smi` fails, install the official NVIDIA Linux driver first and reboot.)*
+2. **Install Git, tools, Docker Engine & Compose v2:**
+   ```bash
+   sudo apt-get update && sudo apt-get install -y git curl gnupg ca-certificates
    curl -fsSL https://get.docker.com | sh
    sudo usermod -aG docker "$USER" && newgrp docker
    docker --version && docker compose version
    ```
-2. *(Optional — only needed for GPU profiles `--profile x86` or `--profile jetson`)* **Install NVIDIA Container Toolkit:**
+3. **Add Official NVIDIA Apt Repository & Install `nvidia-container-toolkit`:**
    ```bash
+   curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+   curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | \
+     sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' | \
+     sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
    sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit
    sudo nvidia-ctk runtime configure --runtime=docker
    sudo systemctl restart docker
    ```
-   *(On NVIDIA Jetson with JetPack 6, the `nvidia` Docker runtime comes preinstalled.)*
+   *(Verify Docker sees the NVIDIA runtime: `docker info | grep -i runtimes` must list `nvidia`.)*
+4. **Stop Host Redis on `:6379` (if active) & Optionally Pre-Pull DeepStream (~10+ GB):**
+   ```bash
+   sudo systemctl stop redis-server || true
+   docker pull nvcr.io/nvidia/deepstream:7.1-triton-multiarch
+   ```
+
+#### 1B. On NVIDIA Jetson (Orin / Xavier with JetPack 6):
+```bash
+sudo apt-get update && sudo apt-get install -y git docker-compose-v2
+sudo usermod -aG docker "$USER" && newgrp docker
+sudo systemctl stop redis-server || true
+docker info | grep -i runtimes   # verify 'nvidia' runtime is present
+```
+*(Tip for 8 GB Jetson Orin Nano: create an 8 GB swap file before first `trtexec` compilation so FP16 engine builds never hit OOM.)*
 
 ---
 
@@ -113,40 +153,33 @@ mkdir -p data/videos data/models data/gallery data/lcc_storage data/edge_storage
 
 ---
 
-### Step 3 — Place Your Videos, Models & Gallery *(or Use Built-in Demo Clips)*
-| Folder | What Goes Inside | Required For |
+### Step 3 — Bundled Models Inside Docker (No Manual Model Downloads Needed)
+TensorRT `.engine` files are strictly tied to the exact GPU architecture they were compiled on. To ensure zero portability issues across different NVIDIA GPUs and Jetson boards, this repository ships **all runtime models pre-integrated** — either compiled natively into the C++17 binary (`RL 2-Shot`) or bundled as portable **`.onnx`** weights under [`assets/models/`](assets/models/) alongside **3 demo clips & 2 gallery actors** (`STF-101` & `VIP-201`):
+
+| Component / Folder | Included Models & Assets | Behavior Inside Docker on First Boot |
 | :--- | :--- | :--- |
-| `./data/videos/` | Your custom `.mp4` / `.mkv` camera test clips *(optional in Demo mode — if left empty, the stack automatically streams the **3 lightweight RetinaFace + RL annotated clips** in [`assets/demo_videos/`](assets/demo_videos/))* | `demo`, `x86`, `jetson` |
-| `./data/models/` | TensorRT engines built for your GPU: `retinaface_r34_720p.engine`, `r18_glint360k.engine`, and `antispoof/MiniFASNetV2.engine` | `x86`, `jetson` only |
-| `./data/gallery/` | Subject folders `<PersonID>/*.jpg` used to build the FAISS vector gallery | `x86`, `jetson` (optional) |
+| **RL Shot Selector *(Built into `main_v4`)* ** | [`rl_golden_shot_policy.hpp`](modules/deepstream-rl-frame-selector/exported_720p/rl_golden_shot_policy.hpp) (`SimilarityRegressor` + `Masked-PPO` `720p stride-2` weights) | Zero external weights needed — compiled directly into C++17 `main_v4` (`Dockerfile.deepstream`). |
+| `./assets/models/` | `retinaface_r34.onnx` (face detection + 5 landmarks), `r18_glint360k.onnx` (`ArcFace` 512D), `MiniFASNetV2.onnx` & `MiniFASNetV1SE.onnx` (**Anti-Spoof / Liveness**) | `entrypoint_edge.sh` runs `trtexec` automatically to build GPU-specific **FP16 `.engine`** files into `./data/models/` and caches them across restarts. |
+| `./data/videos/` | Optional custom `.mp4` / `.mkv` camera clips | If empty, `virtual-cameras` automatically streams the 3 demo clips in [`assets/demo_videos/`](assets/demo_videos/) over RTSP (`:8554`). |
+| `./data/gallery/` | Optional `<PersonID>/*.jpg` gallery folders | If empty, the 2 demo personnel (`STF-101` & `VIP-201`) in [`assets/demo_gallery/`](assets/demo_gallery/) are automatically indexed into **FAISS** (`service_recognizer.py`) and **LCC SQLite**. |
 
 ---
 
-### Step 4 — Launch Your Stack
+### Step 4 — Launch Real TensorRT + DeepStream Stack
 
-#### Option A: CPU-Only Quick Demo *(3 Live Annotated Videos Included!)*
-Works on **any Linux/macOS/Windows laptop with zero GPU setup**. Automatically serves **3 live annotated camera streams** (`cam_0`, `cam_1`, `cam_2`) inside the LCC Dashboard player (`:8080` MJPEG + `:8554` RTSP) alongside matching real-frame detection events:
-```bash
-docker compose --profile demo up --build
-```
-* Open Dashboard: **`http://127.0.0.1:8000`** *(Dev login: `admin` / `admin123`)*
-* Swagger API Docs: **`http://127.0.0.1:8000/docs`**
-* Direct Live MJPEG Stream Preview: **`http://127.0.0.1:8080/stream?cam=cam_0`**
-
----
-
-#### Option B: Full GPU Stack (`x86_64` Workstation)
-Ensure NVIDIA Container Toolkit is configured (Step 1) and `./data/models/` contains your `.engine` files (Step 3), then launch *(note: stop any local system `redis-server` on `:6379` first)*:
+#### Option A: Full GPU Stack (`x86_64` NVIDIA Workstation)
+After configuring NVIDIA Container Toolkit (Step 1) — *and stopping any local host `redis-server` on `:6379` if running* — launch the complete real TensorRT stack *(first boot builds FP16 `.engine` files for your GPU automatically)*:
 ```bash
 docker compose --profile x86 up --build
 ```
-* Edge Live HUD & Telemetry: **`http://127.0.0.1:8080`**
-* Central LCC Dashboard: **`http://127.0.0.1:8000`**
+* **Central LCC Dashboard:** `http://127.0.0.1:8000` *(Dev login: `admin` / `admin123`)*
+* **Edge Live HUD & Telemetry:** `http://127.0.0.1:8080`
+* **Swagger API Docs:** `http://127.0.0.1:8000/docs`
 
 ---
 
-#### Option C: NVIDIA Jetson Orin / Xavier (L4T)
-Ensure `./data/models/` contains TensorRT `.engine` files compiled on your Jetson (`JetPack` / `aarch64`), then launch:
+#### Option B: NVIDIA Jetson Orin / Xavier (L4T JetPack 6)
+On Jetson (`aarch64` / JetPack 6), launch with the `jetson` profile *(automatically builds Jetson-native FP16 TensorRT `.engine` files from the bundled `.onnx` models on first launch)*:
 ```bash
 docker compose --profile jetson up --build
 ```

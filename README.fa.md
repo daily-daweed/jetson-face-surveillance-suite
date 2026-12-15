@@ -27,9 +27,8 @@
 - [ریپازیتوری‌های ماژولار (Git Submodules)](#ریپازیتوری‌های-ماژولار-git-submodules)
 - [معماری یکپارچه کل سیستم](#معماری-یکپارچه-کل-سیستم)
 - [راه‌اندازی سریع با داکر](#راه‌اندازی-سریع-با-داکر)
-  - [حالت اول: دموی سبک بدون GPU (فقط CPU)](#حالت-اول-دموی-سبک-بدون-gpu)
-  - [حالت دوم: اجرای کامل با GPU روی سیستم x86_64](#حالت-دوم-اجرای-کامل-با-gpu-روی-سیستم-x86_64)
-  - [حالت سوم: اجرای کامل روی NVIDIA Jetson Orin / Xavier](#حالت-سوم-اجرای-کامل-روی-nvidia-jetson)
+  - [حالت اول: اجرای کامل روی سیستم با گرافیک انویدیا (x86_64)](#حالت-اول-اجرای-کامل-روی-سیستم-با-گرافیک-انویدیا-x86_64)
+  - [حالت دوم: اجرای کامل روی بردهای NVIDIA Jetson (L4T JetPack 6)](#حالت-دوم-اجرای-کامل-روی-بردهای-nvidia-jetson-l4t-jetpack-6)
   - [ورودی دوربین‌ها: دوربین واقعی CCTV یا دوربین مجازی RTSP](#ورودی-دوربینها-دوربین-واقعی-cctv-یا-دوربین-مجازی-rtsp)
 - [بخش داشبورد مدیریت مرکزی](#بخش-داشبورد-مدیریت-مرکزی)
 - [🚧 بخش‌های ناتمام و دعوت به همکاری برای تکمیل پروژه](#-بخشهای-ناتمام-و-دعوت-به-همکاری-برای-تکمیل-پروژه)
@@ -85,20 +84,61 @@ flowchart LR
 
 ## راه‌اندازی سریع با داکر
 
-### گام ۱ — نصب Docker (و NVIDIA Container Toolkit برای حالت GPU)
-1. **نصب Docker Engine و Compose v2** روی اوبونتو/دبیان:
+> **⚠️ پیش‌نیازهای سخت‌افزاری و نرم‌افزاری (کارت گرافیک انویدیا الزامی است):**
+> این پروژه به‌صورت واقعی پایپ‌لاین **C++17 NVIDIA DeepStream + TensorRT FP16 + CUDA + مدل Adaptive 2-Shot RL + مدل Anti-Spoof (MiniFASNetV2)** را داخل داکر اجرا می‌کند (شبیه‌ساز CPU در کار نیست). پیش‌نیازهای اجرا:
+> * **کارت گرافیک NVIDIA** (سیستم x86_64 با کارت RTX / Tesla / Quadro **یا** بردهای NVIDIA Jetson Orin / Xavier)
+> * **درایور لینوکس NVIDIA** + **Docker Engine و Compose v2**
+> * **NVIDIA Container Toolkit** پیکربندی‌شده روی داکر (روی JetPack 6 از قبل نصب است)
+
+### گام ۱ — پیش‌نیازهایی که باید پیش از بیلد داکر دستی روی سیستم نصب شوند
+
+> **نیازی به کامپایل دستی DeepStream یا TensorRT روی سیستم‌عامل میزبان نیست**؛ زیرا باینری `main_v4`، کرنل `cuda_align.cu`، پارسر `libmyparser.so` و ساخت انجین‌های TensorRT همگی درون داکر انجام می‌شوند. اما **پیش از بیلد داکر باید این موارد روی میزبان آماده باشند**:
+
+| پیش‌نیاز | سیستم دسکتاپ/سرور (`x86_64`) | بردهای NVIDIA Jetson (اورین / زاویر) |
+| :--- | :--- | :--- |
+| **سخت‌افزار** | کارت گرافیک NVIDIA (معماری Turing / Ampere / Ada / Hopper، حداقل ۶ گیگابایت VRAM پیشنهادی) | برد NVIDIA Jetson Orin Nano / NX / AGX Orin / Xavier با **JetPack 6.x (L4T R36.x)** |
+| **درایور / سیستم‌عامل** | **درایور رسمی NVIDIA لینوکس** (پیشنهادی `>= 535` / `>= 550` سازگار با CUDA 12 در DeepStream 7.1) | **JetPack 6.x** فلش‌شده (شامل L4T CUDA، cuDNN، TensorRT و NVDEC) |
+| **رانتایم کانتینر** | **Docker Engine + Compose v2** + بسته **`nvidia-container-toolkit`** | **Docker + Compose v2** (رانتایم `nvidia` در JetPack 6 از قبل نصب است) |
+| **ابزار و پورت‌ها** | `git`، `curl`، `gnupg`، **حداقل ۲۵ گیگابایت فضای خالی**، آزاد بودن پورت‌های `5000, 6379, 8000, 8080, 8554, 9000` | `git`، `docker-compose-v2`، **حداقل ۸ گیگابایت Swap** در مدل‌های ۸ گیگی مثل Orin Nano، آزاد بودن پورت‌های بالا |
+
+#### ۱-الف) مراحل آماده‌سازی روی سیستم `x86_64` (پیش از بیلد داکر):
+1. **بررسی شناسایی GPU و نصب درایور NVIDIA:**
    ```bash
+   nvidia-smi
+   ```
+   *(اگر خروجی نگرفتید، ابتدا درایور رسمی کارت گرافیک NVIDIA را نصب و سیستم را ری‌استارت کنید.)*
+2. **نصب ابزارهای پایه، Docker Engine و Compose v2:**
+   ```bash
+   sudo apt-get update && sudo apt-get install -y git curl gnupg ca-certificates
    curl -fsSL https://get.docker.com | sh
    sudo usermod -aG docker "$USER" && newgrp docker
    docker --version && docker compose version
    ```
-2. *(اختیاری — فقط برای اجرای پروفایل‌های GPU یعنی `--profile x86` و `--profile jetson`)* **نصب NVIDIA Container Toolkit:**
+3. **افزودن مخزن رسمی NVIDIA و نصب `nvidia-container-toolkit`:**
    ```bash
+   curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+   curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | \
+     sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' | \
+     sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
    sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit
    sudo nvidia-ctk runtime configure --runtime=docker
    sudo systemctl restart docker
    ```
-   *(روی NVIDIA Jetson دارای JetPack 6 رانتایم `nvidia` به‌صورت پیش‌فرض نصب است.)*
+   *(تایید نهایی رانتایم انویدیا: خروجی `docker info | grep -i runtimes` باید حتماً شامل `nvidia` باشد.)*
+4. **آزادسازی پورت `6379` و دانلود اختیاری ایمیج پایه DeepStream (~۱۰+ گیگابایت):**
+   ```bash
+   sudo systemctl stop redis-server || true
+   docker pull nvcr.io/nvidia/deepstream:7.1-triton-multiarch
+   ```
+
+#### ۱-ب) مراحل آماده‌سازی روی برد NVIDIA Jetson (دارای JetPack 6):
+```bash
+sudo apt-get update && sudo apt-get install -y git docker-compose-v2
+sudo usermod -aG docker "$USER" && newgrp docker
+sudo systemctl stop redis-server || true
+docker info | grep -i runtimes   # بررسی وجود رانتایم 'nvidia'
+```
+*(نکته برای بردهای ۸ گیگابایتی مثل Orin Nano 8GB: پیش از اولین کامپایل TensorRT حتماً حداقل ۸ گیگابایت حافظه Swap ایجاد کنید.)*
 
 ---
 
@@ -115,40 +155,33 @@ mkdir -p data/videos data/models data/gallery data/lcc_storage data/edge_storage
 
 ---
 
-### گام ۳ — قرار دادن ویدیوها، مدل‌ها و گالری *(یا استفاده از ۳ ویدیوی دمو آماده)*
-| پوشه | چه چیزی داخلش قرار می‌گیرد؟ | مورد نیاز برای |
+### گام ۳ — مدل‌های داخلی داخل داکر (نیازی به دانلود دستی مدل نیست)
+فایل‌های `.engine` در TensorRT وابسته به معماری دقیق GPU هر سیستم هستند و بین کارت‌های گرافیک مختلف جابه‌جا نمی‌شوند. به همین دلیل در این مخزن **تمامی مدل‌های اصلی از قبل داخل پروژه قرار گرفته‌اند** — مدل RL مستقیم درون باینری C++ کامپایل می‌شود و وزن‌های **`.onnx`** داخل [`assets/models/`](assets/models/) به همراه **۳ ویدیوی دمو و ۲ عضو گالری** (`STF-101` و `VIP-201`) قرار دارند:
+
+| بخش / پوشه | مدل‌ها و فایل‌های موجود | عملکرد خودکار داخل داکر در اولین اجرا |
 | :--- | :--- | :--- |
-| `./data/videos/` | ویدیوهای `.mp4` / `.mkv` دلخواه شما برای تست دوربین *(در حالت دمو اختیاری است؛ اگر خالی باشد، **۳ کلیپ سبک آماده با خروجی واقعی RetinaFace + RL** در [`assets/demo_videos/`](assets/demo_videos/) به‌طور خودکار پخش می‌شوند)* | `demo`, `x86`, `jetson` |
-| `./data/models/` | فایل‌های موتور TensorRT ساخته‌شده برای GPU شما: `retinaface_r34_720p.engine`، `r18_glint360k.engine` و `antispoof/MiniFASNetV2.engine` | فقط `x86` و `jetson` |
-| `./data/gallery/` | پوشه عکس افراد `<PersonID>/*.jpg` برای ساخت دیتابیس برداری FAISS | `x86` و `jetson` (اختیاری) |
+| **مدل RL *(داخلی در `main_v4`)* ** | [`rl_golden_shot_policy.hpp`](modules/deepstream-rl-frame-selector/exported_720p/rl_golden_shot_policy.hpp) (`SimilarityRegressor` + `Masked-PPO` مخصوص `720p stride-2`) | بدون نیاز به فایل خارجی؛ مستقیم در مرحله بیلد `Dockerfile.deepstream` داخل `main_v4` کامپایل می‌شود. |
+| `./assets/models/` | `retinaface_r34.onnx` (تشخیص چهره + ۵ لندمارک)، `r18_glint360k.onnx` (`ArcFace`)، `MiniFASNetV2.onnx` و `MiniFASNetV1SE.onnx` (**مدل Anti-Spoof / ضدجعل**) | اسکریپت `entrypoint_edge.sh` با `trtexec` به‌صورت خودکار موتورهای **TensorRT FP16 `.engine`** را مخصوص GPU سیستم شما می‌سازد و در `./data/models/` کش می‌کند. |
+| `./data/videos/` | ویدیوهای `.mp4` / `.mkv` دلخواه شما *(اختیاری)* | در صورت خالی بودن، `virtual-cameras` به‌صورت خودکار ۳ کلیپ داخل [`assets/demo_videos/`](assets/demo_videos/) را روی RTSP (`:8554`) استریم می‌کند. |
+| `./data/gallery/` | پوشه عکس افراد `<PersonID>/*.jpg` *(اختیاری)* | در صورت خالی بودن، ۲ عضو دمو (`STF-101` و `VIP-201`) از [`assets/demo_gallery/`](assets/demo_gallery/) هم در **FAISS لبه** (`service_recognizer.py`) و هم در **دیتابیس LCC** ثبت می‌شوند. |
 
 ---
 
-### گام ۴ — اجرای پلتفرم
+### گام ۴ — اجرای پایپ‌لاین واقعی TensorRT + DeepStream
 
-#### حالت اول: دموی سبک بدون GPU *(همراه با ۳ ویدیوی زنده آماده داخل داشبورد!)*
-روی **هر لپ‌تاپ/سیستم معمولی بدون کارت گرافیک** اجرا می‌شود. به‌صورت خودکار **۳ استریم زنده دوربین با باکس‌های واقعی تشخیص چهره و RL** را وسط پلیر داشبورد (`:8080` MJPEG + `:8554` RTSP) پخش می‌کند و هم‌زمان رویدادها را به سرور می‌فرستد:
-```bash
-docker compose --profile demo up --build
-```
-* **ورود به وب‌داشبورد:** `http://127.0.0.1:8000` *(کاربر تست: `admin` / `admin123`)*
-* **مستندات Swagger API:** `http://127.0.0.1:8000/docs`
-* **لینک مستقیم استریم زنده دمو:** `http://127.0.0.1:8080/stream?cam=cam_0`
-
----
-
-#### حالت دوم: اجرای کامل با GPU روی سیستم `x86_64`
-پس از نصب NVIDIA Container Toolkit (گام ۱) و قرار دادن فایل‌های `.engine` در `./data/models/` (گام ۳) اجرا کنید *(توجه: اگر `redis-server` سیستم روی پورت `6379` فعال است، قبلش متوقفش کنید)*:
+#### حالت اول: اجرای کامل روی سیستم با گرافیک انویدیا (`x86_64`)
+پس از نصب NVIDIA Container Toolkit (گام ۱) — *و در صورت فعال بودن `redis-server` سیستم روی `:6379`، متوقف کردن آن* — دستور زیر را اجرا کنید *(بار اول انجین‌های FP16 به‌طور خودکار برای GPU شما ساخته می‌شوند)*:
 ```bash
 docker compose --profile x86 up --build
 ```
+* **داشبورد مدیریت مرکزی LCC:** `http://127.0.0.1:8000` *(ورود دمو: `admin` / `admin123`)*
 * **پنل مانیتورینگ زنده و تله‌متری لبه:** `http://127.0.0.1:8080`
-* **داشبورد مدیریت مرکزی LCC:** `http://127.0.0.1:8000`
+* **مستندات Swagger API:** `http://127.0.0.1:8000/docs`
 
 ---
 
-#### حالت سوم: اجرای کامل روی NVIDIA Jetson
-پس از قرار دادن انجین‌های کامپایل‌شده روی جتسون (`aarch64` / JetPack) داخل `./data/models/`:
+#### حالت دوم: اجرای کامل روی بردهای NVIDIA Jetson (`L4T JetPack 6`)
+روی برد جتسون (`aarch64`) کافی است با پروفایل `jetson` اجرا کنید *(انجین‌های TensorRT مخصوص جتسون در اولین اجرا از روی فایل‌های ONNX ساخته و ذخیره می‌شوند)*:
 ```bash
 docker compose --profile jetson up --build
 ```

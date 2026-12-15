@@ -20,7 +20,10 @@ COPY modules/jetson-deepstream-face-pipeline /app
 COPY modules/deepstream-rl-frame-selector/exported_720p/rl_golden_shot_policy.hpp /app/rl_golden_shot_policy.hpp
 COPY docker/entrypoint_edge.sh /entrypoint_edge.sh
 
-RUN pip3 install --no-cache-dir -r /app/requirements.txt
+RUN pip3 install --no-cache-dir --break-system-packages -r /app/requirements.txt || \
+    pip3 install --no-cache-dir -r /app/requirements.txt
+
+RUN mkdir -p /app/models/detection /app/models/recognition /app/models/antispoof /app/galery_plus /app/storage
 
 # Compile CUDA alignment, DeepStream parser & C++17 RL pipeline against container SDK
 RUN DS_DIR=$(ls -d /opt/nvidia/deepstream/deepstream* | sort -V | tail -n 1) && \

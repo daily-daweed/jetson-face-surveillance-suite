@@ -3,6 +3,9 @@
 data/
 *.engine
 *.onnx
+!assets/models/detection/*.onnx
+!assets/models/recognition/*.onnx
+!assets/models/antispoof/*.onnx
 *.bin
 *.db
 *.db-wal
