@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
 """
-demo_edge_bridge.py - Complete CPU Demo Edge Simulator for jetson-face-surveillance-suite
+demo_edge_bridge.py - Clean CPU Demo Edge Simulator for jetson-face-surveillance-suite
 
-Provides:
-1. Auto-seeding of the 2 demo gallery subjects (`STF-101`, `VIP-201`) with real portraits
-   and real 512D ArcFace embeddings into LCC SQLite WAL + /data/storage/gallery/.
-2. Live MJPEG video streaming on port 8080 (`/stream?cam=cam_0|cam_1|cam_2`) with
-   embedded RetinaFace + Masked-PPO 2-Shot RL bounding boxes.
-3. Live `TELEMETRY` heartbeats over TCP :9000 so `/topology` and HUD telemetry stay ONLINE.
-4. Synchronized real-frame `FRAME_CAPTURE` detections (`KNOWN` linked to enrolled persons
-   + `UNKNOWN` classroom visitor for FAISS clustering + `cam_2` zone alerts).
+1. Enrolls the 2 demo video actors (`STF-101`, `VIP-201`) with crisp portraits & real 512D ArcFace vectors.
+2. Streams pure un-annotated MJPEG feeds on :8080 (`/stream?cam=cam_0|cam_1|cam_2`).
+3. Maintains a persistent TCP connection to LCC :9000 with live `TELEMETRY` heartbeats (`ONLINE`).
+4. Sends un-annotated full frames with exact [x, y, w, h] pixel boxes & real 512D ArcFace vectors so
+   LCC draws all bounding boxes, crops faces cleanly, clusters distinct unknown visitors, and triggers alerts.
 """
 
 import asyncio
 import base64
+import copy
 import json
 import os
 import shutil
@@ -61,7 +59,7 @@ CAM_VIDEO_MAP = {
 }
 
 frame_buffers: dict[str, list[bytes]] = {}
-meta_events: list[dict] = []
+meta_packets: list[dict] = []
 gallery_seed: dict = {}
 
 
@@ -78,17 +76,17 @@ def load_demo_assets() -> None:
             ok, frame = cap.read()
             if not ok:
                 break
-            ok_jpg, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 82])
+            ok_jpg, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 86])
             if ok_jpg:
                 encoded.append(buf.tobytes())
         cap.release()
         frame_buffers[cam_code] = encoded
-        print(f"[demo-bridge] Loaded {cam_code} ({fname}): {len(encoded)} frames")
+        print(f"[demo-bridge] Loaded {cam_code} ({fname}): {len(encoded)} clean frames")
 
     meta_file = DEMO_DIR / "demo_meta.json"
     if meta_file.is_file():
         with open(meta_file, "r", encoding="utf-8") as f:
-            meta_events[:] = json.load(f)
+            meta_packets[:] = json.load(f)
 
     seed_file = GALLERY_DIR / "gallery_seed.json"
     if seed_file.is_file():
@@ -97,7 +95,6 @@ def load_demo_assets() -> None:
 
 
 async def ensure_demo_gallery_enrolled() -> None:
-    """Enroll the 2 people from the demo videos into SQLite WAL + /data/storage/gallery."""
     persons_cfg = gallery_seed.get("persons", [])
     if not persons_cfg:
         return
@@ -151,8 +148,6 @@ async def ensure_demo_gallery_enrolled() -> None:
 
 
 class PersistentTcpClient:
-    """Keeps a persistent TCP connection to LCC :9000 so EdgeDevice stays ONLINE like service_gateway.py."""
-
     def __init__(self, host: str, port: int):
         self.host = host
         self.port = port
@@ -213,62 +208,23 @@ def build_telemetry_packet(tick: int) -> dict:
             "frame_height": 404,
             "cameras": [
                 {"camera_code": "cam_0", "fps": 15.0, "frame_width": 720, "frame_height": 404, "codec": "H.264 / MJPEG Demo", "bitrate_kbps": 1200},
-                {"camera_code": "cam_1", "fps": 25.0, "frame_width": 720, "frame_height": 404, "codec": "H.264 / MJPEG Demo", "bitrate_kbps": 1200},
+                {"camera_code": "cam_1", "fps": 15.0, "frame_width": 720, "frame_height": 404, "codec": "H.264 / MJPEG Demo", "bitrate_kbps": 1200},
                 {"camera_code": "cam_2", "fps": 15.0, "frame_width": 720, "frame_height": 404, "codec": "H.264 / MJPEG Demo", "bitrate_kbps": 1400},
             ],
         },
     }
 
 
-def build_detection_packet(cam: str, ev: dict, tid_offset: int, trigger_zone_alarm: bool = False) -> dict:
-    frames = frame_buffers.get(cam, [])
-    idx = min(int(ev.get("frame_idx", 0)), max(0, len(frames) - 1))
+def build_event_from_meta(meta: dict, tid_offset: int) -> dict:
+    cam = meta["cam"]
+    src_cam = meta.get("source_video_cam", cam)
+    frames = frame_buffers.get(src_cam, [])
+    idx = min(int(meta.get("frame_idx", 0)), max(0, len(frames) - 1))
     b64 = base64.b64encode(frames[idx]).decode("ascii") if frames else ""
 
-    persons = gallery_seed.get("persons", [])
-    male_p = persons[0] if len(persons) > 0 else {}
-    female_p = persons[1] if len(persons) > 1 else {}
-    unk_emb = gallery_seed.get("unknown_sample_embedding")
-
-    if cam == "cam_0":
-        detections = [{
-            "person_code": male_p.get("person_code", "STF-101"),
-            "person_name": male_p.get("full_name", "امیرحسین رضایی"),
-            "recognition_status": "KNOWN",
-            "confidence": 0.94,
-            "quality_score": float(ev.get("q", 0.58)),
-            "spoof_score": 0.02,
-            "dwell_seconds": 2.4,
-            "track_id": int(ev.get("track_id", 2)) + tid_offset,
-            "box": ev.get("box", [339, 128, 398, 206]),
-            "embedding": male_p.get("embedding"),
-        }]
-    elif cam == "cam_1" or trigger_zone_alarm:
-        detections = [{
-            "person_code": "",
-            "person_name": "ناشناس",
-            "recognition_status": "UNKNOWN",
-            "confidence": 0.36,
-            "quality_score": float(ev.get("q", 0.71)),
-            "spoof_score": 0.03,
-            "dwell_seconds": 1.9,
-            "track_id": 700 + (tid_offset % 5),
-            "box": ev.get("box", [440, 140, 495, 210]),
-            "embedding": unk_emb,
-        }]
-    else:  # cam_2: lobby shows enrolled VIP female
-        detections = [{
-            "person_code": female_p.get("person_code", "VIP-201"),
-            "person_name": female_p.get("full_name", "سارا محمدی"),
-            "recognition_status": "KNOWN",
-            "confidence": 0.96,
-            "quality_score": float(ev.get("q", 0.74)),
-            "spoof_score": 0.01,
-            "dwell_seconds": 2.8,
-            "track_id": int(ev.get("track_id", 2)) + tid_offset,
-            "box": ev.get("box", [137, 90, 230, 212]),
-            "embedding": female_p.get("embedding"),
-        }]
+    dets = copy.deepcopy(meta.get("detections", []))
+    for d in dets:
+        d["track_id"] = int(d.get("track_id", 1)) + tid_offset
 
     return {
         "version": "1.0",
@@ -280,8 +236,10 @@ def build_detection_packet(cam: str, ev: dict, tid_offset: int, trigger_zone_ala
             "event": "FRAME_CAPTURE",
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "camera_source": cam,
+            "frame_width": int(meta.get("frame_width", 720)),
+            "frame_height": int(meta.get("frame_height", 404)),
             "image_base64": b64,
-            "detections": detections,
+            "detections": dets,
         },
     }
 
@@ -300,28 +258,25 @@ def background_sync_loop() -> None:
 
     tcp.send_json(build_telemetry_packet(0))
 
-    meta_by_cam = {e["cam"]: e for e in meta_events}
-    cam_order = ["cam_0", "cam_1", "cam_2"]
+    if not meta_packets:
+        return
 
-    cycle = 0
-    for cam in cam_order:
-        ev = meta_by_cam.get(cam, {"cam": cam, "frame_idx": 60, "q": 0.70, "track_id": 1})
-        if tcp.send_json(build_detection_packet(cam, ev, cycle * 10)):
-            print(f"[demo-bridge] Sent initial golden-shot detection for {cam}")
-        time.sleep(0.6)
-
-    # Trigger 1 authentic RESTRICTED_ZONE alert on cam_2 (unknown visitor in VIP zone)
-    ev_c2 = meta_by_cam.get("cam_1", {"cam": "cam_2", "frame_idx": 60, "q": 0.70, "track_id": 1})
-    tcp.send_json(build_detection_packet("cam_2", ev_c2, 99, trigger_zone_alarm=True))
+    # Send all 5 initial scenarios (known cam_0, 2 distinct unknown clusters cam_1, 2-face VIP+STAFF cam_2, restricted-zone intruder cam_2)
+    for m_i, meta in enumerate(meta_packets):
+        pkt = build_event_from_meta(meta, tid_offset=0)
+        if tcp.send_json(pkt):
+            print(f"[demo-bridge] Sent initial scenario #{m_i + 1} for {meta['cam']}")
+        time.sleep(0.5)
 
     step = 0
     while True:
         time.sleep(EVENT_INTERVAL_SEC)
         step += 1
         tcp.send_json(build_telemetry_packet(step))
-        cam = cam_order[step % len(cam_order)]
-        ev = meta_by_cam.get(cam, {"cam": cam, "frame_idx": 60, "q": 0.70, "track_id": 1})
-        tcp.send_json(build_detection_packet(cam, ev, step * 10))
+        # Rotate through known + repeated unknown sightings (skip repeating restricted zone alarm spam every tick)
+        pool = meta_packets[:-1] if len(meta_packets) > 1 else meta_packets
+        meta = pool[step % len(pool)]
+        tcp.send_json(build_event_from_meta(meta, tid_offset=step * 10))
 
 
 app = FastAPI(title="LCC Demo MJPEG Streamer")

@@ -50,6 +50,8 @@ services:
       - LCC_STORAGE_DIR=/data/storage
       - LCC_REMOTE_EDGE_SYNC=true
       - LCC_DEMO_MODE=${LCC_DEMO_MODE:-true}
+      - LCC_DETECTION_MODEL=${LCC_DETECTION_MODEL:-retinaface_mnet025.onnx}
+      - LCC_RECOGNITION_MODEL=${LCC_RECOGNITION_MODEL:-r18_glint360k.onnx}
     healthcheck:
       test:
         [
@@ -64,6 +66,7 @@ services:
       start_period: 5s
     volumes:
       - ./data/lcc_storage:/data/storage
+      - ./data/models:/app/models:ro
     profiles: ["demo", "x86", "jetson"]
 
   demo-edge-bridge:
