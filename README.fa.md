@@ -85,7 +85,24 @@ flowchart LR
 
 ## راه‌اندازی سریع با داکر
 
-### ۱. کلون کامل همراه با هر ۴ ساب‌ماژول
+### گام ۱ — نصب Docker (و NVIDIA Container Toolkit برای حالت GPU)
+1. **نصب Docker Engine و Compose v2** روی اوبونتو/دبیان:
+   ```bash
+   curl -fsSL https://get.docker.com | sh
+   sudo usermod -aG docker "$USER" && newgrp docker
+   docker --version && docker compose version
+   ```
+2. *(اختیاری — فقط برای اجرای پروفایل‌های GPU یعنی `--profile x86` و `--profile jetson`)* **نصب NVIDIA Container Toolkit:**
+   ```bash
+   sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit
+   sudo nvidia-ctk runtime configure --runtime=docker
+   sudo systemctl restart docker
+   ```
+   *(روی NVIDIA Jetson دارای JetPack 6 رانتایم `nvidia` به‌صورت پیش‌فرض نصب است.)*
+
+---
+
+### گام ۲ — کلون کامل و ساخت پوشه‌های داده
 ```bash
 git clone --recursive https://github.com/daily-daweed/jetson-face-surveillance-suite.git
 cd jetson-face-surveillance-suite
@@ -98,18 +115,30 @@ mkdir -p data/videos data/models data/gallery data/lcc_storage data/edge_storage
 
 ---
 
-### حالت اول: دموی سبک بدون GPU
-برای تست **دوربین‌های مجازی RTSP**، **Redis**، **داشبورد مرکزی LCC (`:8000`)** و **شبیه‌ساز ترافیک زنده** روی هر سیستم معمولی بدون نیاز به کارت گرافیک انویدیا:
+### گام ۳ — قرار دادن ویدیوها، مدل‌ها و گالری *(یا استفاده از ۳ ویدیوی دمو آماده)*
+| پوشه | چه چیزی داخلش قرار می‌گیرد؟ | مورد نیاز برای |
+| :--- | :--- | :--- |
+| `./data/videos/` | ویدیوهای `.mp4` / `.mkv` دلخواه شما برای تست دوربین *(در حالت دمو اختیاری است؛ اگر خالی باشد، **۳ کلیپ سبک آماده با خروجی واقعی RetinaFace + RL** در [`assets/demo_videos/`](assets/demo_videos/) به‌طور خودکار پخش می‌شوند)* | `demo`, `x86`, `jetson` |
+| `./data/models/` | فایل‌های موتور TensorRT ساخته‌شده برای GPU شما: `retinaface_r34_720p.engine`، `r18_glint360k.engine` و `antispoof/MiniFASNetV2.engine` | فقط `x86` و `jetson` |
+| `./data/gallery/` | پوشه عکس افراد `<PersonID>/*.jpg` برای ساخت دیتابیس برداری FAISS | `x86` و `jetson` (اختیاری) |
+
+---
+
+### گام ۴ — اجرای پلتفرم
+
+#### حالت اول: دموی سبک بدون GPU *(همراه با ۳ ویدیوی زنده آماده داخل داشبورد!)*
+روی **هر لپ‌تاپ/سیستم معمولی بدون کارت گرافیک** اجرا می‌شود. به‌صورت خودکار **۳ استریم زنده دوربین با باکس‌های واقعی تشخیص چهره و RL** را وسط پلیر داشبورد (`:8080` MJPEG + `:8554` RTSP) پخش می‌کند و هم‌زمان رویدادها را به سرور می‌فرستد:
 ```bash
 docker compose --profile demo up --build
 ```
 * **ورود به وب‌داشبورد:** `http://127.0.0.1:8000` *(کاربر تست: `admin` / `admin123`)*
 * **مستندات Swagger API:** `http://127.0.0.1:8000/docs`
+* **لینک مستقیم استریم زنده دمو:** `http://127.0.0.1:8080/stream?cam=cam_0`
 
 ---
 
-### حالت دوم: اجرای کامل با GPU روی سیستم `x86_64`
-نیازمند **NVIDIA Container Toolkit** و قرار دادن فایل‌های موتور TensorRT (`retinaface_r34_720p.engine`، `r18_glint360k.engine`، `antispoof/MiniFASNetV2.engine`) داخل `./data/models/` و ویدیوهای تست داخل `./data/videos/`:
+#### حالت دوم: اجرای کامل با GPU روی سیستم `x86_64`
+پس از نصب NVIDIA Container Toolkit (گام ۱) و قرار دادن فایل‌های `.engine` در `./data/models/` (گام ۳) اجرا کنید *(توجه: اگر `redis-server` سیستم روی پورت `6379` فعال است، قبلش متوقفش کنید)*:
 ```bash
 docker compose --profile x86 up --build
 ```
@@ -118,7 +147,7 @@ docker compose --profile x86 up --build
 
 ---
 
-### حالت سوم: اجرای کامل روی NVIDIA Jetson
+#### حالت سوم: اجرای کامل روی NVIDIA Jetson
 پس از قرار دادن انجین‌های کامپایل‌شده روی جتسون (`aarch64` / JetPack) داخل `./data/models/`:
 ```bash
 docker compose --profile jetson up --build

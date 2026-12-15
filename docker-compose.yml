@@ -20,15 +20,17 @@ services:
     restart: unless-stopped
     volumes:
       - ./data/videos:/app/videos
+      - ./assets/demo_videos:/app/demo_videos:ro
     command:
       - /bin/sh
       - -c
       - |
+        SRC_DIR=/app/videos
         if ! ls /app/videos/*.mp4 /app/videos/*.mkv /app/videos/*.avi /app/videos/*.mov /app/videos/*.ts /app/videos/*.m4v >/dev/null 2>&1; then
-          echo "No video files in /app/videos; generating synthetic demo clip..."
-          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=${STREAM_WIDTH:-1280}x${STREAM_HEIGHT:-720}:rate=25 -t 4 -pix_fmt yuv420p -c:v libx264 -y /app/videos/demo_testsrc.mp4
+          echo "No custom videos in ./data/videos; streaming 3 built-in demo clips..."
+          SRC_DIR=/app/demo_videos
         fi
-        exec python3 virtual_cameras.py --no-webcam --max-cameras ${MAX_CAMERAS:-4} --width ${STREAM_WIDTH:-1280} --height ${STREAM_HEIGHT:-720}
+        exec python3 virtual_cameras.py --no-webcam --videos-dir "$$SRC_DIR" --max-cameras ${MAX_CAMERAS:-4} --width ${STREAM_WIDTH:-1280} --height ${STREAM_HEIGHT:-720}
     profiles: ["demo", "x86", "jetson"]
 
   lcc-server:
@@ -63,18 +65,27 @@ services:
       - ./data/lcc_storage:/data/storage
     profiles: ["demo", "x86", "jetson"]
 
-  traffic-sim:
+  demo-edge-bridge:
     build:
       context: .
       dockerfile: docker/Dockerfile.lcc
       network: host
-    container_name: suite-traffic-sim
+    container_name: suite-demo-edge-bridge
     network_mode: host
+    restart: unless-stopped
     depends_on:
       lcc-server:
         condition: service_healthy
-    command: python3 simulate_traffic.py
-    restart: "no"
+    environment:
+      - DEMO_VIDEOS_DIR=/demo_videos
+      - LCC_TCP_HOST=127.0.0.1
+      - LCC_TCP_PORT=${LCC_TCP_PORT:-9000}
+      - DEMO_STREAM_PORT=8080
+      - DEMO_EVENT_INTERVAL_SEC=8.0
+    volumes:
+      - ./assets/demo_videos:/demo_videos:ro
+      - ./docker/demo_edge_bridge.py:/app/demo_edge_bridge.py:ro
+    command: python3 /app/demo_edge_bridge.py
     profiles: ["demo"]
 
   deepstream-x86:

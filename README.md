@@ -83,7 +83,24 @@ flowchart LR
 
 ## Docker Quickstart
 
-### 1. Clone Recursively (Pulling All 4 Submodules)
+### Step 1 — Install Docker (and NVIDIA Container Toolkit for GPU Mode)
+1. **Install Docker Engine & Compose v2** on Ubuntu/Debian:
+   ```bash
+   curl -fsSL https://get.docker.com | sh
+   sudo usermod -aG docker "$USER" && newgrp docker
+   docker --version && docker compose version
+   ```
+2. *(Optional — only needed for GPU profiles `--profile x86` or `--profile jetson`)* **Install NVIDIA Container Toolkit:**
+   ```bash
+   sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit
+   sudo nvidia-ctk runtime configure --runtime=docker
+   sudo systemctl restart docker
+   ```
+   *(On NVIDIA Jetson with JetPack 6, the `nvidia` Docker runtime comes preinstalled.)*
+
+---
+
+### Step 2 — Clone Recursively & Prepare Data Folders
 ```bash
 git clone --recursive https://github.com/daily-daweed/jetson-face-surveillance-suite.git
 cd jetson-face-surveillance-suite
@@ -96,18 +113,30 @@ mkdir -p data/videos data/models data/gallery data/lcc_storage data/edge_storage
 
 ---
 
-### Option A: CPU-Only Quick Demo
-Try the **Virtual RTSP Cameras**, **Redis**, **LCC Web Dashboard (`:8000`)**, and **Synthetic Traffic Simulator** on any Linux/macOS/Windows host **without needing a GPU**:
+### Step 3 — Place Your Videos, Models & Gallery *(or Use Built-in Demo Clips)*
+| Folder | What Goes Inside | Required For |
+| :--- | :--- | :--- |
+| `./data/videos/` | Your custom `.mp4` / `.mkv` camera test clips *(optional in Demo mode — if left empty, the stack automatically streams the **3 lightweight RetinaFace + RL annotated clips** in [`assets/demo_videos/`](assets/demo_videos/))* | `demo`, `x86`, `jetson` |
+| `./data/models/` | TensorRT engines built for your GPU: `retinaface_r34_720p.engine`, `r18_glint360k.engine`, and `antispoof/MiniFASNetV2.engine` | `x86`, `jetson` only |
+| `./data/gallery/` | Subject folders `<PersonID>/*.jpg` used to build the FAISS vector gallery | `x86`, `jetson` (optional) |
+
+---
+
+### Step 4 — Launch Your Stack
+
+#### Option A: CPU-Only Quick Demo *(3 Live Annotated Videos Included!)*
+Works on **any Linux/macOS/Windows laptop with zero GPU setup**. Automatically serves **3 live annotated camera streams** (`cam_0`, `cam_1`, `cam_2`) inside the LCC Dashboard player (`:8080` MJPEG + `:8554` RTSP) alongside matching real-frame detection events:
 ```bash
 docker compose --profile demo up --build
 ```
 * Open Dashboard: **`http://127.0.0.1:8000`** *(Dev login: `admin` / `admin123`)*
 * Swagger API Docs: **`http://127.0.0.1:8000/docs`**
+* Direct Live MJPEG Stream Preview: **`http://127.0.0.1:8080/stream?cam=cam_0`**
 
 ---
 
-### Option B: Full GPU Stack (`x86_64` Workstation)
-Requires **NVIDIA Container Toolkit** + DeepStream TensorRT engines (`retinaface_r34_720p.engine`, `r18_glint360k.engine`, `antispoof/MiniFASNetV2.engine`) placed inside `./data/models/`, plus sample `.mp4`/`.mkv` clips in `./data/videos/`:
+#### Option B: Full GPU Stack (`x86_64` Workstation)
+Ensure NVIDIA Container Toolkit is configured (Step 1) and `./data/models/` contains your `.engine` files (Step 3), then launch *(note: stop any local system `redis-server` on `:6379` first)*:
 ```bash
 docker compose --profile x86 up --build
 ```
@@ -116,8 +145,8 @@ docker compose --profile x86 up --build
 
 ---
 
-### Option C: NVIDIA Jetson Orin / Xavier (L4T)
-Ensure `./data/models/` contains TensorRT `.engine` files built on your Jetson (`JetPack` / `aarch64`), then launch:
+#### Option C: NVIDIA Jetson Orin / Xavier (L4T)
+Ensure `./data/models/` contains TensorRT `.engine` files compiled on your Jetson (`JetPack` / `aarch64`), then launch:
 ```bash
 docker compose --profile jetson up --build
 ```

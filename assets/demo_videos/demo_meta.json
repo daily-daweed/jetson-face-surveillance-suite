@@ -1,0 +1,41 @@
+[
+  {
+    "cam": "cam_0",
+    "frame_idx": 85,
+    "box": [
+      339,
+      128,
+      398,
+      206
+    ],
+    "q": 0.576,
+    "track_id": 2,
+    "video": "cam0_entrance.mp4"
+  },
+  {
+    "cam": "cam_1",
+    "frame_idx": 121,
+    "box": [
+      323,
+      116,
+      398,
+      217
+    ],
+    "q": 0.608,
+    "track_id": 1,
+    "video": "cam1_staff_gate.mp4"
+  },
+  {
+    "cam": "cam_2",
+    "frame_idx": 119,
+    "box": [
+      137,
+      90,
+      230,
+      212
+    ],
+    "q": 0.743,
+    "track_id": 2,
+    "video": "cam2_lobby.mp4"
+  }
+]
