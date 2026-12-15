@@ -1,0 +1,12 @@
+[submodule "modules/deepstream-rl-frame-selector"]
+	path = modules/deepstream-rl-frame-selector
+	url = https://github.com/daily-daweed/deepstream-rl-frame-selector.git
+[submodule "modules/jetson-deepstream-face-pipeline"]
+	path = modules/jetson-deepstream-face-pipeline
+	url = https://github.com/daily-daweed/jetson-deepstream-face-pipeline.git
+[submodule "modules/jetson-face-lcc-server"]
+	path = modules/jetson-face-lcc-server
+	url = https://github.com/daily-daweed/jetson-face-lcc-server.git
+[submodule "modules/virtual-rtsp-cameras"]
+	path = modules/virtual-rtsp-cameras
+	url = https://github.com/daily-daweed/virtual-rtsp-cameras.git

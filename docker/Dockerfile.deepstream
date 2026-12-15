@@ -1,0 +1,40 @@
+ARG BASE_IMAGE=nvcr.io/nvidia/deepstream:7.1-triton-multiarch
+FROM ${BASE_IMAGE}
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3-pip \
+    python3-dev \
+    g++ \
+    libhiredis-dev \
+    redis-tools \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY modules/jetson-deepstream-face-pipeline /app
+COPY modules/deepstream-rl-frame-selector/exported_720p/rl_golden_shot_policy.hpp /app/rl_golden_shot_policy.hpp
+COPY docker/entrypoint_edge.sh /entrypoint_edge.sh
+
+RUN pip3 install --no-cache-dir -r /app/requirements.txt
+
+# Compile CUDA alignment, DeepStream parser & C++17 RL pipeline against container SDK
+RUN DS_DIR=$(ls -d /opt/nvidia/deepstream/deepstream* | sort -V | tail -n 1) && \
+    CUDA_INC="/usr/local/cuda/include" && \
+    CUDA_LIB="/usr/local/cuda/lib64" && \
+    nvcc -O3 -c cuda_align.cu -o cuda_align.o -Xcompiler -fPIC && \
+    g++ -O3 -fPIC -shared libmyparser_v4_optimized.cpp -o libmyparser.so \
+        -I"${DS_DIR}/sources/includes" -I"${CUDA_INC}" \
+        -L"${DS_DIR}/lib" -L"${CUDA_LIB}" -lnvdsinfer && \
+    g++ -O3 -std=c++17 main_v4_optimized.cpp cuda_align.o libmyparser.so -o main_v4 \
+        $(pkg-config --cflags --libs gstreamer-1.0 gstreamer-app-1.0) \
+        -I"${DS_DIR}/sources/includes" -I"${CUDA_INC}" \
+        -L"${DS_DIR}/lib" -L"${CUDA_LIB}" \
+        -lnvdsgst_meta -lnvds_meta -lnvbufsurface -lnvinfer -lcudart -lhiredis -Wl,-rpath,"${DS_DIR}/lib" && \
+    chmod +x /entrypoint_edge.sh
+
+EXPOSE 5000
+
+ENTRYPOINT ["/entrypoint_edge.sh"]

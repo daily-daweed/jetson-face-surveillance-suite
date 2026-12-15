@@ -1,0 +1,14 @@
+# Runtime volumes, videos, models & secrets
+.env
+data/
+*.engine
+*.onnx
+*.bin
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+*.py[cod]
+.vscode/
+.idea/
+.DS_Store

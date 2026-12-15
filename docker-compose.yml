@@ -1,0 +1,118 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: suite-redis
+    network_mode: host
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    profiles: ["demo", "x86", "jetson"]
+
+  virtual-cameras:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.virtual-cameras
+    container_name: suite-virtual-cameras
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./data/videos:/app/videos
+    command: >
+      python3 virtual_cameras.py
+      --no-webcam
+      --max-cameras ${MAX_CAMERAS:-4}
+      --width ${STREAM_WIDTH:-1280}
+      --height ${STREAM_HEIGHT:-720}
+    profiles: ["demo", "x86", "jetson"]
+
+  lcc-server:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.lcc
+    container_name: suite-lcc-server
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - LCC_WEB_HOST=0.0.0.0
+      - LCC_WEB_PORT=${LCC_WEB_PORT:-8000}
+      - LCC_TCP_HOST=0.0.0.0
+      - LCC_TCP_PORT=${LCC_TCP_PORT:-9000}
+      - LCC_SECRET_KEY=${LCC_SECRET_KEY:-}
+      - LCC_STORAGE_DIR=/data/storage
+      - LCC_REMOTE_EDGE_SYNC=true
+    volumes:
+      - ./data/lcc_storage:/data/storage
+    profiles: ["demo", "x86", "jetson"]
+
+  traffic-sim:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.lcc
+    container_name: suite-traffic-sim
+    network_mode: host
+    depends_on:
+      - lcc-server
+    command: python3 simulate_traffic.py
+    restart: "no"
+    profiles: ["demo"]
+
+  deepstream-x86:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.deepstream
+      args:
+        BASE_IMAGE: ${DEEPSTREAM_X86_IMAGE:-nvcr.io/nvidia/deepstream:7.1-triton-multiarch}
+    container_name: suite-deepstream-x86
+    network_mode: host
+    ipc: host
+    depends_on:
+      redis:
+        condition: service_healthy
+      lcc-server:
+        condition: service_started
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - ARCFACE_ENGINE=${ARCFACE_ENGINE:-r18_glint360k.engine}
+    volumes:
+      - ./data/models:/app/models
+      - ./data/gallery:/app/galery
+      - ./data/edge_storage:/app/storage
+      - /dev/shm:/dev/shm
+    profiles: ["x86"]
+
+  deepstream-jetson:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.deepstream
+      args:
+        BASE_IMAGE: ${DEEPSTREAM_JETSON_IMAGE:-nvcr.io/nvidia/deepstream-l4t:7.1-triton-multiarch}
+    container_name: suite-deepstream-jetson
+    network_mode: host
+    ipc: host
+    runtime: nvidia
+    depends_on:
+      redis:
+        condition: service_healthy
+      lcc-server:
+        condition: service_started
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - ARCFACE_ENGINE=${ARCFACE_ENGINE:-r18_glint360k.engine}
+    volumes:
+      - ./data/models:/app/models
+      - ./data/gallery:/app/galery
+      - ./data/edge_storage:/app/storage
+      - /dev/shm:/dev/shm
+    profiles: ["jetson"]

@@ -1,0 +1,27 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgl1 \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY modules/jetson-face-lcc-server/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
+COPY modules/jetson-face-lcc-server /app
+
+ENV LCC_STORAGE_DIR=/data/storage \
+    LCC_WEB_HOST=0.0.0.0 \
+    LCC_WEB_PORT=8000 \
+    LCC_TCP_HOST=0.0.0.0 \
+    LCC_TCP_PORT=9000 \
+    LCC_REMOTE_EDGE_SYNC=true
+
+EXPOSE 8000 9000
+
+CMD ["python3", "run.py"]
