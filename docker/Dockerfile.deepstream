@@ -41,6 +41,6 @@ RUN DS_DIR=$(ls -d /opt/nvidia/deepstream/deepstream* | sort -V | tail -n 1) && 
         -Wl,-rpath,"${DS_DIR}/lib" -Wl,-rpath,/app && \
     chmod +x /entrypoint_edge.sh
 
-EXPOSE 5000
+EXPOSE 8080
 
 ENTRYPOINT ["/entrypoint_edge.sh"]

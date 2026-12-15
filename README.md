@@ -76,7 +76,7 @@ flowchart LR
     RL["RL 2-Shot Policy C++17 Header"] -->|"Optimal Stopping (~3 us/face)"| DS
     DS <-->|"Redis Binary IPC + /dev/shm"| REC["service_recognizer.py (FAISS) + service_gateway.py"]
     REC -->|"TCP JSON Events + Snapshots (:9000)"| LCC["lcc-server (FastAPI + SQLite WAL + WebSockets :8000)"]
-    DS -.->|"Live MJPEG Preview + jtop Telemetry"| HUD["Web HUD (:5000)"]
+    DS -.->|"Live MJPEG Preview + jtop Telemetry"| HUD["Web HUD (:8080)"]
 ```
 
 ---
@@ -111,7 +111,7 @@ Requires **NVIDIA Container Toolkit** + DeepStream TensorRT engines (`retinaface
 ```bash
 docker compose --profile x86 up --build
 ```
-* Edge Live HUD & Telemetry: **`http://127.0.0.1:5000`**
+* Edge Live HUD & Telemetry: **`http://127.0.0.1:8080`**
 * Central LCC Dashboard: **`http://127.0.0.1:8000`**
 
 ---

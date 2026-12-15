@@ -12,7 +12,7 @@ fi
 # Launch Python biometric, gateway, and telemetry microservices
 python3 -u service_recognizer.py &
 python3 -u service_gateway.py &
-python3 -u live_pipeline_streamer.py --port 5000 &
+python3 -u live_pipeline_streamer.py --port 8080 &
 
 if [ "$#" -gt 0 ]; then
     exec ./main_v4 --engine "${ARCFACE_ENGINE:-r18_glint360k.engine}" "$@"
