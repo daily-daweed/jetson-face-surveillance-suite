@@ -103,6 +103,7 @@ services:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=all
       - ARCFACE_ENGINE=${ARCFACE_ENGINE:-r18_glint360k.engine}
+      - CAMERA_URLS=${CAMERA_URLS:-}
     volumes:
       - ./data/models:/app/models
       - ./data/gallery:/app/galery
@@ -130,6 +131,7 @@ services:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=all
       - ARCFACE_ENGINE=${ARCFACE_ENGINE:-r18_glint360k.engine}
+      - CAMERA_URLS=${CAMERA_URLS:-}
     volumes:
       - ./data/models:/app/models
       - ./data/gallery:/app/galery

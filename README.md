@@ -28,7 +28,9 @@
   - [Option A: CPU-Only Quick Demo (Dashboard + Traffic Sim + RTSP)](#option-a-cpu-only-quick-demo)
   - [Option B: Full GPU Stack (x86_64 Workstation)](#option-b-full-gpu-stack-x86_64-workstation)
   - [Option C: NVIDIA Jetson Orin / Xavier (L4T)](#option-c-nvidia-jetson-orin--xavier-l4t)
+  - [Camera Sources: Real CCTV/IP or Virtual RTSP](#camera-sources-real-cctvip-or-virtual-rtsp)
 - [Dashboard Preview](#dashboard-preview)
+- [🚧 Roadmap & Incomplete Engineering Work (Help Wanted)](#-roadmap--incomplete-engineering-work-help-wanted)
 - [Contributions, Issues & Feedback](#-contributions-issues--feedback)
 - [License](#license)
 
@@ -105,11 +107,32 @@ Ensure `./data/models/` contains TensorRT `.engine` files built on your Jetson (
 docker compose --profile jetson up --build
 ```
 
+### Camera Sources: Real CCTV/IP or Virtual RTSP
+The DeepStream edge pipeline supports **both real IP/CCTV RTSP cameras and the bundled `virtual-rtsp-cameras` simulator** seamlessly:
+* **Simulated Virtual Cameras (Default):** Leave `CAMERA_URLS` blank in `.env` — the stack streams video files placed in `./data/videos/` over `rtsp://127.0.0.1:8554/camera1..camera4` automatically.
+* **Real Physical IP / CCTV Cameras:** Set space-separated RTSP URLs directly in `.env`:
+  ```env
+  CAMERA_URLS="rtsp://admin:password@192.168.1.50:554/Streaming/Channels/101 rtsp://admin:password@192.168.1.51:554/Streaming/Channels/101"
+  ```
+  Or pass camera URIs / a `.txt` camera list file on the CLI (`./main_v4 rtsp://...` or `docker compose run --rm deepstream-x86 rtsp://...`).
+
 ---
 
 ## Dashboard Preview
 
-All central management UI screens (Live Dashboard, Edge Fleet Topology, Personnel & Watchlist Registry, FAISS Unknown Clustering, and Excel Reporting) live in [**`jetson-face-lcc-server`**](https://github.com/daily-daweed/jetson-face-lcc-server) (which also includes [`tools/make_showcase.py`](https://github.com/daily-daweed/jetson-face-lcc-server/blob/main/tools/make_showcase.py) for generating a 2×2 composite showcase image from captured browser views).
+All central management UI screens (Live Dashboard, Edge Fleet Topology, Personnel & Watchlist Registry, FAISS Unknown Clustering, and Excel Reporting) live in [**`jetson-face-lcc-server`**](https://github.com/daily-daweed/jetson-face-lcc-server) (including a [2×2 live showcase](https://github.com/daily-daweed/jetson-face-lcc-server/blob/main/assets/dashboard_showcase.png) and [`tools/make_showcase.py`](https://github.com/daily-daweed/jetson-face-lcc-server/blob/main/tools/make_showcase.py)).
+
+---
+
+## 🚧 Roadmap & Incomplete Engineering Work (Help Wanted)
+
+While the end-to-end vision pipeline, RL Golden-Shot selector, virtual RTSP harness, Docker orchestration, and LCC web dashboard are functional, **several production-grade transport and serialization layers are still incomplete** and have not yet been finalized for full field deployment:
+
+* **📦 Compact Metadata Encoding / Serialization:** Replacing verbose plain JSON + Base64 packets between the edge gateway and LCC server with efficient structured binary/Protobuf schemas.
+* **🗜️ Frame & Payload Compression:** Optimizing image/snapshot compression, batching, and adaptive quality/bandwidth throttling over constrained or cellular edge-to-server links.
+* **🔐 Server ↔ Pipeline Communication Protocols:** Completing bi-directional protocol hardening (TLS / mTLS transport encryption, authenticated node handshakes, explicit delivery ACKs, backpressure, and versioned control commands).
+
+**Contributions in these areas are very welcome!** If you would like to help finish these modules and make the whole stack production-complete, I would genuinely appreciate your PRs and collaboration.
 
 ---
 

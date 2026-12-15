@@ -14,4 +14,11 @@ python3 -u service_recognizer.py &
 python3 -u service_gateway.py &
 python3 -u live_pipeline_streamer.py --port 5000 &
 
-exec ./main_v4 --engine "${ARCFACE_ENGINE:-r18_glint360k.engine}" "$@"
+if [ "$#" -gt 0 ]; then
+    exec ./main_v4 --engine "${ARCFACE_ENGINE:-r18_glint360k.engine}" "$@"
+elif [ -n "${CAMERA_URLS:-}" ]; then
+    # shellcheck disable=SC2086
+    exec ./main_v4 --engine "${ARCFACE_ENGINE:-r18_glint360k.engine}" $CAMERA_URLS
+else
+    exec ./main_v4 --engine "${ARCFACE_ENGINE:-r18_glint360k.engine}"
+fi
