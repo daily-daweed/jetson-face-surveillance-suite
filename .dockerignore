@@ -1,0 +1,13 @@
+.git
+*/**/.git
+data/
+assets/
+.env
+**/__pycache__/
+**/*.py[cod]
+*.engine
+*.onnx
+*.bin
+*.db
+*.db-wal
+*.db-shm

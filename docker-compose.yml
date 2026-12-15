@@ -9,29 +9,33 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
-    profiles: ["demo", "x86", "jetson"]
-
+    profiles: ["x86", "jetson"]
   virtual-cameras:
     build:
       context: .
       dockerfile: docker/Dockerfile.virtual-cameras
+      network: host
     container_name: suite-virtual-cameras
     network_mode: host
     restart: unless-stopped
     volumes:
       - ./data/videos:/app/videos
-    command: >
-      python3 virtual_cameras.py
-      --no-webcam
-      --max-cameras ${MAX_CAMERAS:-4}
-      --width ${STREAM_WIDTH:-1280}
-      --height ${STREAM_HEIGHT:-720}
+    command:
+      - /bin/sh
+      - -c
+      - |
+        if ! ls /app/videos/*.mp4 /app/videos/*.mkv /app/videos/*.avi /app/videos/*.mov /app/videos/*.ts /app/videos/*.m4v >/dev/null 2>&1; then
+          echo "No video files in /app/videos; generating synthetic demo clip..."
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=${STREAM_WIDTH:-1280}x${STREAM_HEIGHT:-720}:rate=25 -t 4 -pix_fmt yuv420p -c:v libx264 -y /app/videos/demo_testsrc.mp4
+        fi
+        exec python3 virtual_cameras.py --no-webcam --max-cameras ${MAX_CAMERAS:-4} --width ${STREAM_WIDTH:-1280} --height ${STREAM_HEIGHT:-720}
     profiles: ["demo", "x86", "jetson"]
 
   lcc-server:
     build:
       context: .
       dockerfile: docker/Dockerfile.lcc
+      network: host
     container_name: suite-lcc-server
     network_mode: host
     restart: unless-stopped
@@ -43,6 +47,18 @@ services:
       - LCC_SECRET_KEY=${LCC_SECRET_KEY:-}
       - LCC_STORAGE_DIR=/data/storage
       - LCC_REMOTE_EDGE_SYNC=true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import os,socket,urllib.request; wp=int(os.getenv('LCC_WEB_PORT',8000)); tp=int(os.getenv('LCC_TCP_PORT',9000)); urllib.request.urlopen(f'http://127.0.0.1:{wp}/login',timeout=2); socket.create_connection(('127.0.0.1',tp),timeout=2).close()"
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
     volumes:
       - ./data/lcc_storage:/data/storage
     profiles: ["demo", "x86", "jetson"]
@@ -51,10 +67,12 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.lcc
+      network: host
     container_name: suite-traffic-sim
     network_mode: host
     depends_on:
-      - lcc-server
+      lcc-server:
+        condition: service_healthy
     command: python3 simulate_traffic.py
     restart: "no"
     profiles: ["demo"]
@@ -63,6 +81,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.deepstream
+      network: host
       args:
         BASE_IMAGE: ${DEEPSTREAM_X86_IMAGE:-nvcr.io/nvidia/deepstream:7.1-triton-multiarch}
     container_name: suite-deepstream-x86
@@ -72,7 +91,7 @@ services:
       redis:
         condition: service_healthy
       lcc-server:
-        condition: service_started
+        condition: service_healthy
     deploy:
       resources:
         reservations:
@@ -95,6 +114,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.deepstream
+      network: host
       args:
         BASE_IMAGE: ${DEEPSTREAM_JETSON_IMAGE:-nvcr.io/nvidia/deepstream-l4t:7.1-triton-multiarch}
     container_name: suite-deepstream-jetson
@@ -105,7 +125,7 @@ services:
       redis:
         condition: service_healthy
       lcc-server:
-        condition: service_started
+        condition: service_healthy
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=all

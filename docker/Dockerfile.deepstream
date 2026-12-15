@@ -10,6 +10,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pip \
     python3-dev \
     g++ \
+    pkg-config \
+    libopencv-dev \
     libhiredis-dev \
     redis-tools \
     && rm -rf /var/lib/apt/lists/*
@@ -29,10 +31,14 @@ RUN DS_DIR=$(ls -d /opt/nvidia/deepstream/deepstream* | sort -V | tail -n 1) && 
         -I"${DS_DIR}/sources/includes" -I"${CUDA_INC}" \
         -L"${DS_DIR}/lib" -L"${CUDA_LIB}" -lnvdsinfer && \
     g++ -O3 -std=c++17 main_v4_optimized.cpp cuda_align.o libmyparser.so -o main_v4 \
-        $(pkg-config --cflags --libs gstreamer-1.0 gstreamer-app-1.0) \
+        -DMUX_WIDTH=1280 -DMUX_HEIGHT=720 \
+        $(pkg-config --cflags --libs gstreamer-1.0 opencv4 2>/dev/null || pkg-config --cflags --libs gstreamer-1.0) \
+        -I/usr/include/opencv4 \
         -I"${DS_DIR}/sources/includes" -I"${CUDA_INC}" \
         -L"${DS_DIR}/lib" -L"${CUDA_LIB}" \
-        -lnvdsgst_meta -lnvds_meta -lnvbufsurface -lnvinfer -lcudart -lhiredis -Wl,-rpath,"${DS_DIR}/lib" && \
+        -lnvdsgst_meta -lnvds_meta -lnvbufsurface -lnvbufsurftransform -lnvinfer -lcudart -lhiredis -lpthread \
+        -lopencv_core -lopencv_imgproc -lopencv_imgcodecs \
+        -Wl,-rpath,"${DS_DIR}/lib" -Wl,-rpath,/app && \
     chmod +x /entrypoint_edge.sh
 
 EXPOSE 5000
